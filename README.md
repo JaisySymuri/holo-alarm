@@ -84,6 +84,10 @@ flutter build apk --release --dart-define=HOLODEX_API_KEY=your_key_here
 flutter test
 ```
 
+## License
+
+[MIT](LICENSE)
+
 ## Credits
 
 Schedule data from [Holodex](https://holodex.net) ([API docs](https://docs.holodex.net/)). This is a fan project, not affiliated with Holodex, Hololive or COVER Corp.
