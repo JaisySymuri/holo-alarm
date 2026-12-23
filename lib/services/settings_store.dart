@@ -1,0 +1,145 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Default Holodex topics to watch.
+const defaultTopics = ['singing', 'Marshmallow', 'announce', 'talk', 'News_Show', 'Anniversary'];
+
+/// API key baked in at build time: flutter run --dart-define=HOLODEX_API_KEY=xxxx
+const _buildTimeApiKey = String.fromEnvironment('HOLODEX_API_KEY');
+
+/// A stream the user switched the alarm on for.
+class WatchedStream {
+  final String videoId;
+  final int alarmId;
+  final String title;
+  final String channel;
+  final DateTime startScheduled;
+  final String? link; // placeholder link, if any
+
+  const WatchedStream({
+    required this.videoId,
+    required this.alarmId,
+    required this.title,
+    required this.channel,
+    required this.startScheduled,
+    this.link,
+  });
+
+  String get watchUrl =>
+      (link != null && link!.isNotEmpty) ? link! : 'https://www.youtube.com/watch?v=$videoId';
+
+  WatchedStream copyWith({DateTime? startScheduled, String? title}) => WatchedStream(
+        videoId: videoId,
+        alarmId: alarmId,
+        title: title ?? this.title,
+        channel: channel,
+        startScheduled: startScheduled ?? this.startScheduled,
+        link: link,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'videoId': videoId,
+        'alarmId': alarmId,
+        'title': title,
+        'channel': channel,
+        'start': startScheduled.toUtc().toIso8601String(),
+        'link': link,
+      };
+
+  factory WatchedStream.fromJson(Map<String, dynamic> j) => WatchedStream(
+        videoId: j['videoId'] as String,
+        alarmId: j['alarmId'] as int,
+        title: j['title'] as String? ?? '',
+        channel: j['channel'] as String? ?? '',
+        startScheduled: DateTime.parse(j['start'] as String).toLocal(),
+        link: j['link'] as String?,
+      );
+}
+
+/// Persistent settings + the set of watched streams.
+/// Used from both the UI isolate and the background (WorkManager) isolate,
+/// so every read starts with reload().
+class SettingsStore {
+  static const _kApiKey = 'apiKey';
+  static const _kTopics = 'topics';
+  static const _kWatched = 'watched';
+
+  final SharedPreferences _prefs;
+  SettingsStore._(this._prefs);
+
+  static Future<SettingsStore> open() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return SettingsStore._(prefs);
+  }
+
+  Future<void> reload() => _prefs.reload();
+
+  String get apiKey => _prefs.getString(_kApiKey) ?? _buildTimeApiKey;
+  Future<void> setApiKey(String v) => _prefs.setString(_kApiKey, v.trim());
+
+  List<String> get topics => _prefs.getStringList(_kTopics) ?? defaultTopics;
+  Future<void> setTopics(List<String> v) => _prefs.setStringList(_kTopics, v);
+
+  // --- Alarm sound -------------------------------------------------------
+  static const _kRingSeconds = 'ringSeconds';
+  static const _kSourcePath = 'soundSourcePath';
+  static const _kSourceName = 'soundSourceName';
+  static const _kRingPath = 'ringSoundPath';
+  static const _kRingMs = 'ringSoundMs';
+
+  /// How long the alarm rings: the sound is trimmed to this length.
+  double get ringSeconds => _prefs.getDouble(_kRingSeconds) ?? 2.0;
+  Future<void> setRingSeconds(double v) => _prefs.setDouble(_kRingSeconds, v);
+
+  /// The user's picked file (copied into app storage), or null for the built-in chime.
+  String? get customSourcePath => _prefs.getString(_kSourcePath);
+  String? get customSourceName => _prefs.getString(_kSourceName);
+  Future<void> setCustomSource(String? path, String? name) async {
+    if (path == null) {
+      await _prefs.remove(_kSourcePath);
+      await _prefs.remove(_kSourceName);
+    } else {
+      await _prefs.setString(_kSourcePath, path);
+      await _prefs.setString(_kSourceName, name ?? 'Custom sound');
+    }
+  }
+
+  /// The trimmed WAV the alarm actually plays, and its real length.
+  String? get ringSoundPath => _prefs.getString(_kRingPath);
+  int? get ringSoundMs => _prefs.getInt(_kRingMs);
+  Future<void> setRingSound(String path, int ms) async {
+    await _prefs.setString(_kRingPath, path);
+    await _prefs.setInt(_kRingMs, ms);
+  }
+
+  // --- Watched streams ---------------------------------------------------
+  Map<String, WatchedStream> get watched {
+    final raw = _prefs.getString(_kWatched);
+    if (raw == null) return {};
+    final list = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+    return {for (final j in list) j['videoId'] as String: WatchedStream.fromJson(j)};
+  }
+
+  Future<void> saveWatched(Map<String, WatchedStream> w) =>
+      _prefs.setString(_kWatched, jsonEncode(w.values.map((e) => e.toJson()).toList()));
+
+  WatchedStream? watchedByAlarmId(int alarmId) {
+    for (final w in watched.values) {
+      if (w.alarmId == alarmId) return w;
+    }
+    return null;
+  }
+}
+
+/// Stable positive 31-bit alarm id from a video id (FNV-1a).
+int alarmIdFor(String videoId) {
+  var h = 0x811c9dc5;
+  for (final c in videoId.codeUnits) {
+    h ^= c;
+    h = (h * 0x01000193) & 0xffffffff;
+  }
+  final id = h & 0x7fffffff;
+  return id < 100 ? id + 100 : id; // ids < 100 reserved (test alarm = 1)
+}

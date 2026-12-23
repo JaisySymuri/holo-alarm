@@ -1,0 +1,89 @@
+# Holo Alarm
+
+An Android app that shows the upcoming Hololive stream schedule from [Holodex](https://holodex.net) and rings a **short alarm** when a stream you picked is about to start. Tap the alarm notification and the stream opens in the **YouTube app**.
+
+Built with Flutter. Android only.
+
+## Features
+
+- **Schedule**: shows "Live now" and "Upcoming" Hololive streams from the Holodex API, filtered by topic (singing, Marshmallow, announce, talk, News_Show and Anniversary by default; you can edit the list in Settings).
+- **Per-stream alarm switch**: turn on the alarm for the streams you care about.
+- **Short alarm**: the sound and vibration last 2 seconds by default (adjustable from 1 to 15 s). It rings even when the phone is locked, on silent, or the app has been closed.
+- **Your own sound**: pick any audio file (mp3, m4a, ogg, wav, flac…). Silence at the start is skipped and the sound is cut to the ring length.
+- **Tap to watch**: tapping the notification while it rings stops it and opens the stream on YouTube. After the ring ends, the app shows a "just started — Watch" button for 30 minutes.
+- **Keeps up with schedule changes**: a background refresh every ~15 minutes moves an alarm if the start time changes, and rings right away if a stream goes live early.
+
+## Requirements
+
+- Flutter (stable channel) with Android SDK 37 installed (`compileSdk = 37`)
+- An Android phone (minSdk is Flutter's default)
+- A **Holodex API key**: sign in at [holodex.net](https://holodex.net) → Settings → API key
+
+## Getting started
+
+```bash
+git clone https://github.com/JaisySymuri/holo-alarm.git
+cd holo-alarm
+flutter pub get
+```
+
+Connect your phone with USB debugging on, then run:
+
+```bash
+flutter run --dart-define=HOLODEX_API_KEY=your_key_here
+```
+
+Or just `flutter run` and paste the key in the app's **Settings** screen. A key entered there overrides the one from `--dart-define`.
+
+To build an APK you can install by hand:
+
+```bash
+flutter build apk --release --dart-define=HOLODEX_API_KEY=your_key_here
+# → build/app/outputs/flutter-apk/app-release.apk
+```
+
+> The release build is signed with the debug key (Flutter's default). That's fine for installing on your own phone, but not for the Play Store.
+>
+> **Note:** a key passed with `--dart-define` is compiled into the APK. Don't share an APK built with your key; enter the key in Settings instead.
+
+## First-run setup on the phone
+
+1. When the red **"Alarms may not ring"** card appears, tap **Fix** and allow: notifications, *Alarms & reminders*, and unrestricted battery use.
+2. Go to **Settings → Test alarm in 10 s**, lock the phone, and check that it rings. Tap the notification while it rings: YouTube should open.
+
+**Xiaomi / HyperOS / MIUI** (and other phones that close background apps aggressively, see [dontkillmyapp.com](https://dontkillmyapp.com)):
+
+- App info → **Autostart** on
+- App info → Battery saver → **No restrictions**
+- Installing with `flutter run` over USB needs *Developer options → Install via USB* turned on, and you have to accept the install popup on the phone.
+
+## How it works
+
+| Part | File |
+| --- | --- |
+| Holodex client (`/api/v2/live`, `org=Hololive`, one request per topic and type) | [lib/services/holodex_api.dart](lib/services/holodex_api.dart) |
+| Turning alarms on and off, and keeping them in sync with schedule changes | [lib/services/alarm_service.dart](lib/services/alarm_service.dart) |
+| Background refresh with WorkManager (every 15 min) | [lib/services/background_sync.dart](lib/services/background_sync.dart) |
+| Opening YouTube when the notification is tapped | [lib/services/launch_handler.dart](lib/services/launch_handler.dart), [MainActivity.kt](android/app/src/main/kotlin/dev/holoalarm/holo_alarm/MainActivity.kt) |
+| Picking a sound and cutting it to the ring length | [lib/services/sound_service.dart](lib/services/sound_service.dart), [AudioTrimmer.kt](android/app/src/main/kotlin/dev/holoalarm/holo_alarm/AudioTrimmer.kt) |
+| Saved settings and watched streams | [lib/services/settings_store.dart](lib/services/settings_store.dart) |
+
+- Alarms use the [`alarm`](https://pub.dev/packages/alarm) plugin, which schedules them with Android's `AlarmManager.setAlarmClock`. Android rings them even if the app isn't running.
+- The ring is short because the alarm plays a short file **once** without looping, and vibration stops when the sound ends. `AudioTrimmer.kt` uses Android's MediaCodec to decode the chosen sound and saves the first *N* seconds of actual sound as a WAV.
+- Tapping a ringing alarm launches `MainActivity` with the plugin's `RING` action and the alarm id. The Flutter side reads the alarm id over a method channel, stops the alarm, and opens the stream's URL.
+
+## Known limitations
+
+- **Rings at the scheduled time**, not the moment the stream actually starts. The background refresh catches streams that go live early, but only within its ~15 minute window.
+- Tapping the notification **after** the ring has ended opens the app (with a "Watch" button), not YouTube directly. The plugin's notification after the ring ends doesn't include the alarm id.
+- Android only. iOS limits background audio and alarm sounds too much for this approach.
+
+## Tests
+
+```bash
+flutter test
+```
+
+## Credits
+
+Schedule data from [Holodex](https://holodex.net) ([API docs](https://docs.holodex.net/)). This is a fan project, not affiliated with Holodex, Hololive or COVER Corp.
