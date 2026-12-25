@@ -4,6 +4,7 @@ import 'package:alarm/alarm.dart';
 import 'package:flutter/material.dart';
 
 import '../models/stream_video.dart';
+import 'live_check.dart';
 import 'settings_store.dart';
 
 const testAlarmId = 1;
@@ -65,6 +66,7 @@ class AlarmService {
     final all = store.watched..[w.videoId] = w;
     await store.saveWatched(all);
     await _set(store, w, start);
+    await scheduleLiveCheck(w, start); // then ring again when it actually goes live
     return true;
   }
 
@@ -73,24 +75,45 @@ class AlarmService {
     final all = store.watched;
     final w = all.remove(videoId);
     await store.saveWatched(all);
-    await Alarm.stop(w?.alarmId ?? alarmIdFor(videoId));
+    final id = w?.alarmId ?? alarmIdFor(videoId);
+    await Alarm.stop(id);
+    await cancelLiveCheck(id);
   }
 
-  static Future<void> _set(SettingsStore store, WatchedStream w, DateTime at) => Alarm.set(
+  /// The scheduled-time ring ("starts now").
+  static Future<void> _set(SettingsStore store, WatchedStream w, DateTime at) =>
+      _ring(store, w, at, '⏰ ${w.channel} starts now');
+
+  static Future<void> _ring(SettingsStore store, WatchedStream w, DateTime at, String title) =>
+      Alarm.set(
         alarmSettings: _settingsFor(
           sound: _soundFor(store),
           id: w.alarmId,
           at: at,
-          title: '🔴 ${w.channel} is starting',
+          title: title,
           body: '${w.title}\nTap to open YouTube',
           payload: w.videoId,
         ),
       );
 
+  /// The stream is actually live: ring now, once. Reuses the stream's alarm id, so if
+  /// it went live before the scheduled time, this replaces the scheduled ring (no double ring).
+  static Future<void> ringLive(SettingsStore store, WatchedStream w) async {
+    await store.reload();
+    final all = store.watched;
+    final current = all[w.videoId];
+    if (current == null || current.liveRung) return;
+    all[w.videoId] = current.copyWith(liveRung: true);
+    await store.saveWatched(all);
+    await cancelLiveCheck(current.alarmId);
+    await _ring(store, current, DateTime.now().add(const Duration(seconds: 2)),
+        '🔴 ${current.channel} is LIVE now');
+  }
+
   /// Reconciles watched streams with a fresh Holodex result. Runs after every
   /// refresh in the app and every ~15 min from WorkManager.
   /// - start time moved      -> move the alarm
-  /// - went live early       -> ring now
+  /// - went live (early or late) and not rung yet -> ring "LIVE now"
   /// - alarm lost (reboot, data clear) but still in the future -> set it again
   /// - long past and gone from Holodex -> forget it
   static Future<void> sync(SettingsStore store, List<StreamVideo> fresh) async {
@@ -109,16 +132,14 @@ class AlarmService {
         if (now.difference(w.startScheduled) > const Duration(hours: 6)) {
           all.remove(w.videoId);
           await Alarm.stop(w.alarmId);
+          await cancelLiveCheck(w.alarmId);
           changed = true;
         }
         continue;
       }
 
       if (v.isLive) {
-        // Started earlier than scheduled and our alarm hasn't rung yet: ring now.
-        if (existing != null && existing.dateTime.isAfter(now.add(const Duration(seconds: 30)))) {
-          await _set(store, w, now.add(const Duration(seconds: 3)));
-        }
+        if (!w.liveRung && !w.isPlaceholder) await ringLive(store, w);
         continue;
       }
 
@@ -131,6 +152,7 @@ class AlarmService {
       }
       if (existing == null || existing.dateTime != start) {
         await _set(store, all[w.videoId]!, start);
+        await scheduleLiveCheck(all[w.videoId]!, start);
       }
     }
     if (changed) await store.saveWatched(all);
@@ -145,6 +167,25 @@ class AlarmService {
       final at = existing?.dateTime ?? w.startScheduled;
       if (at.isAfter(now)) await _set(store, w, at);
     }
+  }
+
+  /// Test for the live ring: watches a stream that is live right now as if it were
+  /// scheduled for now. The background check runs in [delay], sees "live" and rings
+  /// "🔴 ... is LIVE now", even if the app is closed.
+  static Future<void> testLiveDetection(SettingsStore store, StreamVideo live,
+      {Duration delay = const Duration(seconds: 5)}) async {
+    final now = DateTime.now();
+    final w = WatchedStream(
+      videoId: live.id,
+      alarmId: alarmIdFor(live.id),
+      title: live.title,
+      channel: live.displayChannel,
+      startScheduled: now,
+    );
+    await store.reload();
+    final all = store.watched..[w.videoId] = w;
+    await store.saveWatched(all);
+    await scheduleLiveCheck(w, now.add(delay));
   }
 
   /// Rings in [delay] so you can hear the sound and test the notification tap.

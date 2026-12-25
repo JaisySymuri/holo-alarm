@@ -47,6 +47,21 @@ class HolodexApi {
     return list;
   }
 
+  /// Current status of one video ("upcoming", "live", "past", "missing", ...),
+  /// via GET /api/v2/videos/{id}. A 404 means the video is gone: "missing".
+  Future<String> fetchStatus(String videoId) async {
+    final resp = await _client
+        .get(Uri.parse('https://holodex.net/api/v2/videos/$videoId'),
+            headers: {'X-APIKEY': apiKey})
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode == 404) return 'missing';
+    if (resp.statusCode != 200) {
+      throw HolodexException('Holodex error HTTP ${resp.statusCode} for video $videoId.');
+    }
+    final data = jsonDecode(resp.body);
+    return (data is Map ? data['status'] as String? : null) ?? 'missing';
+  }
+
   Future<List<StreamVideo>> _fetch(String topic, String type) async {
     final uri = Uri.parse(_base).replace(queryParameters: {
       'org': 'Hololive',

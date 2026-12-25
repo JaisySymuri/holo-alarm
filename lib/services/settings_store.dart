@@ -16,6 +16,8 @@ class WatchedStream {
   final String channel;
   final DateTime startScheduled;
   final String? link; // placeholder link, if any
+  /// True once the "is LIVE now" ring went off: stop checking, never ring it again.
+  final bool liveRung;
 
   const WatchedStream({
     required this.videoId,
@@ -24,18 +26,24 @@ class WatchedStream {
     required this.channel,
     required this.startScheduled,
     this.link,
+    this.liveRung = false,
   });
+
+  /// Placeholders are external events (no YouTube status), so they only get the scheduled ring.
+  bool get isPlaceholder => link != null && link!.isNotEmpty;
 
   String get watchUrl =>
       (link != null && link!.isNotEmpty) ? link! : 'https://www.youtube.com/watch?v=$videoId';
 
-  WatchedStream copyWith({DateTime? startScheduled, String? title}) => WatchedStream(
+  WatchedStream copyWith({DateTime? startScheduled, String? title, bool? liveRung}) =>
+      WatchedStream(
         videoId: videoId,
         alarmId: alarmId,
         title: title ?? this.title,
         channel: channel,
         startScheduled: startScheduled ?? this.startScheduled,
         link: link,
+        liveRung: liveRung ?? this.liveRung,
       );
 
   Map<String, dynamic> toJson() => {
@@ -45,6 +53,7 @@ class WatchedStream {
         'channel': channel,
         'start': startScheduled.toUtc().toIso8601String(),
         'link': link,
+        'liveRung': liveRung,
       };
 
   factory WatchedStream.fromJson(Map<String, dynamic> j) => WatchedStream(
@@ -54,6 +63,7 @@ class WatchedStream {
         channel: j['channel'] as String? ?? '',
         startScheduled: DateTime.parse(j['start'] as String).toLocal(),
         link: j['link'] as String?,
+        liveRung: j['liveRung'] as bool? ?? false,
       );
 }
 

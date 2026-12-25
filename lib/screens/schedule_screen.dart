@@ -152,7 +152,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(bottom: 24 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
             if (_loading) const LinearProgressIndicator(),
             if (_missingPermissions.isNotEmpty) _permissionCard(),

@@ -11,7 +11,8 @@ Built with Flutter. Android only.
 - **Short alarm**: the sound and vibration last 2 seconds by default (adjustable from 1 to 15 s). It rings even when the phone is locked, on silent, or the app has been closed.
 - **Your own sound**: pick any audio file (mp3, m4a, ogg, wav, flac…). Silence at the start is skipped and the sound is cut to the ring length.
 - **Tap to watch**: tapping the notification while it rings stops it and opens the stream on YouTube. After the ring ends, the app shows a "just started — Watch" button for 30 minutes.
-- **Keeps up with schedule changes**: a background refresh every ~15 minutes moves an alarm if the start time changes, and rings right away if a stream goes live early.
+- **Rings twice**: once at the scheduled time ("⏰ … starts now") and again when the stream **actually goes live** ("🔴 … is LIVE now"). From the scheduled time on, the app asks Holodex every minute, for up to 60 minutes, until the stream is live. If the stream goes live early, you get just the one ring.
+- **Keeps up with schedule changes**: a background refresh every ~15 minutes moves an alarm if the start time changes.
 
 ## Requirements
 
@@ -50,6 +51,7 @@ flutter build apk --release --dart-define=HOLODEX_API_KEY=your_key_here
 
 1. When the red **"Alarms may not ring"** card appears, tap **Fix** and allow: notifications, *Alarms & reminders*, and unrestricted battery use.
 2. Go to **Settings → Test alarm in 10 s**, lock the phone, and check that it rings. Tap the notification while it rings: YouTube should open.
+3. Go to **Settings → Test live detection**, close the app and lock the phone. Within a few seconds it should ring "🔴 … is LIVE now" for a stream that is live right now.
 
 **Xiaomi / HyperOS / MIUI** (and other phones that close background apps aggressively, see [dontkillmyapp.com](https://dontkillmyapp.com)):
 
@@ -64,17 +66,21 @@ flutter build apk --release --dart-define=HOLODEX_API_KEY=your_key_here
 | Holodex client (`/api/v2/live`, `org=Hololive`, one request per topic and type) | [lib/services/holodex_api.dart](lib/services/holodex_api.dart) |
 | Turning alarms on and off, and keeping them in sync with schedule changes | [lib/services/alarm_service.dart](lib/services/alarm_service.dart) |
 | Background refresh with WorkManager (every 15 min) | [lib/services/background_sync.dart](lib/services/background_sync.dart) |
+| Checking whether a stream is live yet (exact alarms, every minute after the scheduled time) | [lib/services/live_check.dart](lib/services/live_check.dart) |
 | Opening YouTube when the notification is tapped | [lib/services/launch_handler.dart](lib/services/launch_handler.dart), [MainActivity.kt](android/app/src/main/kotlin/dev/holoalarm/holo_alarm/MainActivity.kt) |
 | Picking a sound and cutting it to the ring length | [lib/services/sound_service.dart](lib/services/sound_service.dart), [AudioTrimmer.kt](android/app/src/main/kotlin/dev/holoalarm/holo_alarm/AudioTrimmer.kt) |
 | Saved settings and watched streams | [lib/services/settings_store.dart](lib/services/settings_store.dart) |
 
+- The "is it live yet?" check runs at exact times through [`android_alarm_manager_plus`](https://pub.dev/packages/android_alarm_manager_plus). It calls `GET /api/v2/videos/{id}` and schedules the next check one minute later until the status is `live`, `past` or `missing`, or 60 minutes have passed.
 - Alarms use the [`alarm`](https://pub.dev/packages/alarm) plugin, which schedules them with Android's `AlarmManager.setAlarmClock`. Android rings them even if the app isn't running.
 - The ring is short because the alarm plays a short file **once** without looping, and vibration stops when the sound ends. `AudioTrimmer.kt` uses Android's MediaCodec to decode the chosen sound and saves the first *N* seconds of actual sound as a WAV.
 - Tapping a ringing alarm launches `MainActivity` with the plugin's `RING` action and the alarm id. The Flutter side reads the alarm id over a method channel, stops the alarm, and opens the stream's URL.
 
 ## Known limitations
 
-- **Rings at the scheduled time**, not the moment the stream actually starts. The background refresh catches streams that go live early, but only within its ~15 minute window.
+- **The live ring can be late in deep sleep.** The live check uses exact alarms (`android_alarm_manager_plus`). If the phone has sat untouched long enough to enter Doze, Android may space the checks out to about every 9 minutes.
+- The app stops checking 60 minutes after the scheduled time. A stream that starts later than that only gets the scheduled ring.
+- Placeholders (events that aren't YouTube streams) only get the scheduled ring.
 - Tapping the notification **after** the ring has ended opens the app (with a "Watch" button), not YouTube directly. The plugin's notification after the ring ends doesn't include the alarm id.
 - Android only. iOS limits background audio and alarm sounds too much for this approach.
 

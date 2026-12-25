@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/alarm_service.dart';
+import '../services/holodex_api.dart';
 import '../services/settings_store.dart';
 import '../services/sound_service.dart';
 
@@ -46,6 +47,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _soundBusy = false);
   }
 
+  Future<void> _testLiveDetection() async {
+    try {
+      final streams =
+          await HolodexApi(widget.store.apiKey).fetchStreams(widget.store.topics);
+      final live = streams.where((v) => v.isLive && !v.isPlaceholder).toList();
+      if (live.isEmpty) {
+        _snack('No stream is live right now for your topics. Try again later.');
+        return;
+      }
+      await AlarmService.testLiveDetection(widget.store, live.first);
+      _snack('Checking ${live.first.displayChannel} in 5 s. Close the app and lock the phone.');
+    } catch (e) {
+      _snack('Live detection test failed: $e');
+    }
+  }
+
   Future<void> _pickSound() => _soundJob(() async {
         final name = await SoundService.pickCustom(widget.store);
         if (name != null) _snack('Alarm sound set to $name');
@@ -76,7 +93,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        // Edge-to-edge: keep the last item clear of the system navigation bar.
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + MediaQuery.viewPaddingOf(context).bottom),
         children: [
           Text('Holodex API key', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
@@ -193,6 +211,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await AlarmService.testAlarm(widget.store);
                     _snack('Test alarm set for 10 s from now');
                   },
+          ),
+          const SizedBox(height: 16),
+          const Text(
+              'Live detection: picks a stream that is live right now and runs the background check on it in 5 seconds. Close the app and lock the phone: it should ring "… is LIVE now".'),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.sensors),
+            label: const Text('Test live detection'),
+            onPressed: _soundBusy ? null : _testLiveDetection,
           ),
         ],
       ),

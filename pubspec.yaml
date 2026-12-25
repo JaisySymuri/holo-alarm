@@ -44,6 +44,7 @@ dependencies:
   permission_handler: ^13.1.1
   file_picker: ^13.6.3
   path_provider: ^2.1.7
+  android_alarm_manager_plus: ^5.1.2
 
 dev_dependencies:
   flutter_test:

@@ -1,4 +1,5 @@
 import 'package:alarm/alarm.dart';
+import 'package:android_alarm_manager_plus/android_alarm_manager_plus.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/schedule_screen.dart';
@@ -9,6 +10,7 @@ import 'services/sound_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Alarm.init();
+  await AndroidAlarmManager.initialize(); // for the live checks
   await registerBackgroundSync();
   try {
     await SoundService.ensurePrepared(await SettingsStore.open());
