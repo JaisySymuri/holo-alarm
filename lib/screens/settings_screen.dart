@@ -98,7 +98,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Text('Holodex API key', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
-          const Text('Get one at holodex.net → Settings → API key.'),
+          const Text(
+              'Get one at holodex.net: log in, open the account icon (top right) → Account Settings → API Key.'),
           const SizedBox(height: 8),
           TextField(
             controller: _key,
