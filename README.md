@@ -18,7 +18,7 @@ Built with Flutter. Android only.
 
 - Flutter (stable channel) with Android SDK 37 installed (`compileSdk = 37`)
 - An Android phone (minSdk is Flutter's default)
-- A **Holodex API key**: sign in at [holodex.net](https://holodex.net) → Settings → API key
+- A **Holodex API key**: log in at [holodex.net](https://holodex.net) → account icon (top right) → Account Settings → API key. Copy `.env.example` to `.env` and paste it there (used by the verify skill)
 
 ## Getting started
 
