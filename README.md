@@ -91,6 +91,10 @@ flutter build apk --release --dart-define=HOLODEX_API_KEY=your_key_here
 flutter test
 ```
 
+## Privacy
+
+Holo Alarm collects no personal data: no accounts, ads, analytics or tracking. See the [privacy policy](https://jaisysymuri.github.io/holo-alarm/privacy/) (source: [docs/PRIVACY.md](docs/PRIVACY.md)).
+
 ## License
 
 [MIT](LICENSE)

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:holo_alarm/screens/settings_screen.dart' show privacyPolicyUrl;
 import 'package:holo_alarm/services/launch_handler.dart';
 
 void main() {
@@ -8,6 +9,7 @@ void main() {
       expect(isSafeExternalUrl('https://www.youtube.com/'), isTrue); // test alarm
       expect(isSafeExternalUrl('https://x.com/post/1'), isTrue); // placeholder link
       expect(isSafeExternalUrl('  https://x.com/post/1  '), isTrue); // stray spaces
+      expect(isSafeExternalUrl(privacyPolicyUrl), isTrue); // Settings → About link
     });
 
     test('blocks every other scheme', () {

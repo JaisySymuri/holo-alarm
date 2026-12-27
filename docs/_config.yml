@@ -1,0 +1,5 @@
+# GitHub Pages (Settings → Pages → Deploy from a branch → main, /docs)
+title: Holo Alarm
+description: Short alarms for Hololive streams, with schedule data from Holodex.
+exclude:
+  - SECURITY.md

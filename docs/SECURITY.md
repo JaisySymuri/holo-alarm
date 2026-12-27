@@ -52,11 +52,11 @@ There's no analytics, crash reporting or server of our own. Adding a new host ne
 
 ## Permissions
 
-Each permission is there for alarms that ring reliably: notifications, exact alarms, full-screen intent, wake lock, boot completed, foreground service (media playback), vibrate, ignoring battery optimization, and internet. Don't add a permission without saying here what it's for.
+Each permission is there for alarms that ring reliably. The full list, including those added by libraries, is explained in [PRIVACY.md](PRIVACY.md#permissions). Adding a permission means updating that list.
 
 ## Data on the phone
 
-Watched streams, settings, and sound files the user picked are copied into app-private storage. The app collects no personal data and sends nothing about the user anywhere. Holodex's API terms (and Google Play) require a **privacy policy** that says this before the app is published.
+Watched streams, settings, and sound files the user picked are copied into app-private storage. The app collects no personal data and sends nothing about the user anywhere. [PRIVACY.md](PRIVACY.md) is the privacy policy that Holodex's API terms and Google Play require. Keep it true whenever data handling, network hosts or permissions change.
 
 ## Attribution
 

@@ -9,6 +9,9 @@ import '../services/launch_handler.dart';
 import '../services/settings_store.dart';
 import '../services/sound_service.dart';
 
+/// Published with GitHub Pages from docs/PRIVACY.md.
+const privacyPolicyUrl = 'https://jaisysymuri.github.io/holo-alarm/privacy/';
+
 class SettingsScreen extends StatefulWidget {
   final SettingsStore store;
   /// Topics in the schedule the user is looking at (for the topic picker).
@@ -243,6 +246,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               TextButton(
                 onPressed: () => openExternal('https://docs.holodex.net/#section/LICENSE'),
                 child: const Text('Holodex API license'),
+              ),
+              TextButton(
+                onPressed: () => openExternal(privacyPolicyUrl),
+                child: const Text('Privacy policy'),
               ),
             ],
           ),
