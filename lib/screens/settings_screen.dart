@@ -3,20 +3,24 @@ import 'package:flutter/services.dart';
 
 import '../services/alarm_service.dart';
 import '../services/holodex_api.dart';
+import '../services/topic_catalog.dart';
+import 'topic_picker.dart';
+import '../services/launch_handler.dart';
 import '../services/settings_store.dart';
 import '../services/sound_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   final SettingsStore store;
-  const SettingsScreen({super.key, required this.store});
+  /// Topics in the schedule the user is looking at (for the topic picker).
+  final List<TopicInfo> scheduleTopics;
+  const SettingsScreen({super.key, required this.store, this.scheduleTopics = const []});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final TextEditingController _key = TextEditingController(text: widget.store.apiKey);
-  final _newTopic = TextEditingController();
+  late final TextEditingController _key = TextEditingController(text: widget.store.userApiKey);
   late List<String> _topics = [...widget.store.topics];
   bool _obscure = true;
   late double _ringSeconds = widget.store.ringSeconds;
@@ -57,7 +61,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
       }
       await AlarmService.testLiveDetection(widget.store, live.first);
-      _snack('Checking ${live.first.displayChannel} in 5 s. Close the app and lock the phone.');
+      _snack('Checking ${live.first.displayChannel} within ~30 s. Close the app and lock the phone.');
     } catch (e) {
       _snack('Live detection test failed: $e');
     }
@@ -71,20 +75,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _key.dispose();
-    _newTopic.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    await widget.store.setApiKey(_key.text);
+    await widget.store.setUserApiKey(_key.text);
     await widget.store.setTopics(_topics);
   }
 
-  void _addTopic() {
-    final t = _newTopic.text.trim();
-    if (t.isEmpty || _topics.contains(t)) return;
-    setState(() => _topics.add(t));
-    _newTopic.clear();
+  Future<void> _pickTopics() async {
+    final picked = await showTopicPicker(
+      context,
+      selected: _topics,
+      schedule: widget.scheduleTopics,
+      catalog: TopicCatalog.load(widget.store),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _topics = picked);
     _save();
   }
 
@@ -96,16 +103,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Edge-to-edge: keep the last item clear of the system navigation bar.
         padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + MediaQuery.viewPaddingOf(context).bottom),
         children: [
-          Text('Holodex API key', style: Theme.of(context).textTheme.titleMedium),
+          Text(widget.store.hasBuiltInKey ? 'Your own API key (optional)' : 'Holodex API key',
+              style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
-          const Text(
-              'Get one at holodex.net: log in, open the account icon (top right) → Account Settings → API Key.'),
+          Text(widget.store.hasBuiltInKey
+              ? 'The app has its own Holodex key built in, so you can leave this empty. '
+                  'Add your own only if Holodex says it is busy. Get one at holodex.net: log in, '
+                  'open the account icon (top right) → Account Settings → API Key.'
+              : 'Get one at holodex.net: log in, open the account icon (top right) → Account Settings → API Key.'),
           const SizedBox(height: 8),
           TextField(
             controller: _key,
             obscureText: _obscure,
             decoration: InputDecoration(
               border: const OutlineInputBorder(),
+              hintText: widget.store.hasBuiltInKey ? "Empty = use the app's key" : null,
               suffixIcon: IconButton(
                 icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
                 onPressed: () => setState(() => _obscure = !_obscure),
@@ -116,7 +128,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 24),
           Text('Topics', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
-          const Text('Holodex topic ids, case-sensitive (e.g. singing, Marshmallow).'),
+          const Text('Alarms can only be set for streams in these topics.'),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -135,17 +147,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _newTopic,
-                  decoration: const InputDecoration(hintText: 'Add topic', isDense: true),
-                  onSubmitted: (_) => _addTopic(),
-                ),
-              ),
-              IconButton(icon: const Icon(Icons.add), onPressed: _addTopic),
-            ],
+          OutlinedButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add topics…'),
+            onPressed: _pickTopics,
           ),
           TextButton(
             onPressed: () {
@@ -215,12 +220,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 16),
           const Text(
-              'Live detection: picks a stream that is live right now and runs the background check on it in 5 seconds. Close the app and lock the phone: it should ring "… is LIVE now".'),
+              'Live detection: picks a stream that is live right now and runs the background check on it within about 30 seconds. Close the app and lock the phone: it should ring "… is LIVE now".'),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             icon: const Icon(Icons.sensors),
             label: const Text('Test live detection'),
             onPressed: _soundBusy ? null : _testLiveDetection,
+          ),
+          const Divider(height: 32),
+          Text('About', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          const Text('Schedule data from Holodex. Holo Alarm is a free fan project, '
+              'not affiliated with Holodex, Hololive or COVER Corp.'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => openExternal('https://holodex.net'),
+                child: const Text('holodex.net'),
+              ),
+              TextButton(
+                onPressed: () => openExternal('https://docs.holodex.net/#section/LICENSE'),
+                child: const Text('Holodex API license'),
+              ),
+            ],
           ),
         ],
       ),

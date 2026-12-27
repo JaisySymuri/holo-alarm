@@ -24,13 +24,18 @@ void callbackDispatcher() {
 }
 
 /// Fetch the schedule and move alarms if start times changed.
-/// Returns early (no network) when nothing is being watched.
+/// Returns early (no network) when nothing is being watched or Holodex rate-limited us.
 Future<void> runSync() async {
   final store = await SettingsStore.open();
   if (store.watched.isEmpty) return;
+  if (store.isRateLimited(DateTime.now())) return; // Holodex asked us to wait
   await Alarm.init();
-  final streams = await HolodexApi(store.apiKey).fetchStreams(store.topics);
-  await AlarmService.sync(store, streams);
+  try {
+    final streams = await HolodexApi(store.apiKey).fetchStreams(store.topics);
+    await AlarmService.sync(store, streams);
+  } on HolodexRateLimited catch (e) {
+    await store.setRateLimitedUntil(e.until); // not an error: don't let WorkManager retry
+  }
 }
 
 Future<void> registerBackgroundSync() async {

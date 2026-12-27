@@ -1,21 +1,32 @@
 # Security
 
-Holo Alarm is a single-user Android app with no backend of its own. What needs protecting: the **Holodex API key**, the user's phone (permissions, links the app opens), and the **public repo**.
+Holo Alarm is an Android app with no backend of its own. What needs protecting: the **Holodex API key**, the user's phone (permissions, links the app opens), and the **public repo**.
 
 ## The Holodex API key
 
-The key can live in three places:
+Holodex asked for **one app key for all users**, so release builds have it built in.
 
 | Where | Risk | Rule |
 | --- | --- | --- |
-| `--dart-define=HOLODEX_API_KEY=…` | Compiled into the APK; anyone with the APK can extract it | Only for builds that stay on your own phone. Never share or publish such an APK |
-| Settings screen (SharedPreferences) | Plain text in app-private storage | Fine for personal use; this is the way to go for any APK given to others |
-| `./.env` (`HOLODEX_API_KEY=…`) | Local file used by the verify skill | Must stay gitignored (`.env`, `*.env` in `.gitignore`) |
+| Built into the APK (`--dart-define=HOLODEX_API_KEY=…` at build time) | Anyone with the APK can extract it | Use a **dedicated app key**, not a personal one, so it can be replaced without breaking anything else |
+| Settings: optional "own key" (SharedPreferences) | Plain text in app-private storage | Overrides the built-in key for that user; never sent anywhere but Holodex |
+| `./.env` (`HOLODEX_API_KEY=…`) | Local file used for builds and the verify skill | Must stay gitignored (`.env`, `*.env` in `.gitignore`) |
 
 - Never commit the key, print it in logs or tool output, or put it in docs, issues or commit messages.
 - Send it only to `holodex.net` (the `X-APIKEY` header) and `--dart-define`.
 - Before every commit, check that the staged files don't contain the key. The commit flow runs `git grep --cached -F "$KEY"` without printing the key.
-- If the key ever leaks: create a new one on holodex.net → account icon → Account Settings, then update `.env` and the app's Settings.
+- If the app key is abused or leaks: create a new one on holodex.net → account icon → Account Settings, update `.env`, and ship a new build.
+
+## Being a good API citizen
+
+All users share one key and its rate limit (`x-ratelimit-limit: 80`), and Holodex's terms forbid use that "adversely impacts" their systems. So:
+
+- One `/live` request per refresh (topics are filtered in the app); no refetch within 2 min of reopening.
+- Background sync: at most every ~15 min, only while an alarm is set.
+- Topic picker: `/topics` (undocumented, ~80 KB) at most once a week, cached on the phone; schedule topics come from the existing `/live` response.
+- Live checks: once a minute per watched stream, 60 min at most, with 0–30 s jitter; stop after the live ring.
+- HTTP 429: back off until Holodex's reset time. The sync pauses and live checks slow to ≥5 min.
+- Check any new polling or endpoint against this section first.
 
 ## Network
 
@@ -37,9 +48,7 @@ There's no analytics, crash reporting or server of our own. Adding a new host ne
 `MainActivity` is exported, because launcher activities have to be, and it accepts the alarm plugin's `RING` action. Any app on the phone can send that action with an alarm id.
 
 - The id is only used to look up a stream the user already watches. The URL comes from the app's own storage, **never from the intent**.
-- An intent can at most stop one of our alarms or open a stream the user chose. Keep it that way: never read URLs, file paths or commands from an incoming intent.
-
-All other components (alarm-manager services and receivers) stay `exported="false"`.
+- Never read URLs, file paths or commands from an incoming intent. All other components stay `exported="false"`.
 
 ## Permissions
 
@@ -47,7 +56,11 @@ Each permission is there for alarms that ring reliably: notifications, exact ala
 
 ## Data on the phone
 
-Watched streams, settings, and sound files the user picked are copied into app-private storage. The app collects no personal data and sends nothing about the user anywhere.
+Watched streams, settings, and sound files the user picked are copied into app-private storage. The app collects no personal data and sends nothing about the user anywhere. Holodex's API terms (and Google Play) require a **privacy policy** that says this before the app is published.
+
+## Attribution
+
+Holodex's API license asks for visible credit with a link, plus a source-code notice of their license and "as is" disclaimer. Keep all three: "Schedule data from Holodex" on the schedule screen and in Settings → About, and the notice in `lib/services/holodex_api.dart` and the README.
 
 ## Signing
 

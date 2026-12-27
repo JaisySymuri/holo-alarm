@@ -5,8 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Default Holodex topics to watch.
 const defaultTopics = ['singing', 'Marshmallow', 'announce', 'talk', 'News_Show', 'Anniversary'];
 
-/// API key baked in at build time: flutter run --dart-define=HOLODEX_API_KEY=xxxx
-const _buildTimeApiKey = String.fromEnvironment('HOLODEX_API_KEY');
+/// The app's own Holodex key, built in at build time (never committed):
+///   flutter build apk --dart-define=HOLODEX_API_KEY=xxxx
+/// Holodex asked apps to use one key for all users rather than one per user.
+const _builtInApiKey = String.fromEnvironment('HOLODEX_API_KEY');
 
 /// A stream the user switched the alarm on for.
 class WatchedStream {
@@ -86,8 +88,47 @@ class SettingsStore {
 
   Future<void> reload() => _prefs.reload();
 
-  String get apiKey => _prefs.getString(_kApiKey) ?? _buildTimeApiKey;
-  Future<void> setApiKey(String v) => _prefs.setString(_kApiKey, v.trim());
+  /// The key every request uses: the user's own key if they entered one,
+  /// otherwise the app's built-in key.
+  String get apiKey => userApiKey.isNotEmpty ? userApiKey : _builtInApiKey;
+
+  /// Optional: the user's own key (for builds without a built-in key, or to get
+  /// away from a rate-limited shared key). Empty = use the built-in key.
+  String get userApiKey => _prefs.getString(_kApiKey)?.trim() ?? '';
+  Future<void> setUserApiKey(String v) =>
+      v.trim().isEmpty ? _prefs.remove(_kApiKey) : _prefs.setString(_kApiKey, v.trim());
+
+  bool get hasBuiltInKey => _builtInApiKey.isNotEmpty;
+
+  // --- Topic catalog cache (for the picker) ------------------------------
+  static const _kTopicCatalog = 'topicCatalog';
+  static const _kTopicCatalogAt = 'topicCatalogFetchedAt';
+
+  String? get topicCatalogJson => _prefs.getString(_kTopicCatalog);
+  DateTime? get topicCatalogFetchedAt {
+    final ms = _prefs.getInt(_kTopicCatalogAt);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  Future<void> setTopicCatalog(String json, DateTime fetchedAt) async {
+    await _prefs.setString(_kTopicCatalog, json);
+    await _prefs.setInt(_kTopicCatalogAt, fetchedAt.millisecondsSinceEpoch);
+  }
+
+  // --- Rate limiting (HTTP 429) -----------------------------------------
+  static const _kRateLimitedUntil = 'rateLimitedUntil';
+
+  /// Holodex said "too many requests" until this time: background work waits.
+  DateTime? get rateLimitedUntil {
+    final ms = _prefs.getInt(_kRateLimitedUntil);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  bool isRateLimited(DateTime now) => rateLimitedUntil?.isAfter(now) ?? false;
+
+  Future<void> setRateLimitedUntil(DateTime? t) => t == null
+      ? _prefs.remove(_kRateLimitedUntil)
+      : _prefs.setInt(_kRateLimitedUntil, t.millisecondsSinceEpoch);
 
   List<String> get topics => _prefs.getStringList(_kTopics) ?? defaultTopics;
   Future<void> setTopics(List<String> v) => _prefs.setStringList(_kTopics, v);

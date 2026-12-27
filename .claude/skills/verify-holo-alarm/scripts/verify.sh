@@ -54,8 +54,9 @@ step "3. Holodex API (live)"
 if [ -z "$KEY" ]; then
   skip "Holodex API checks: no HOLODEX_API_KEY in env or .env"
 else
+  # Exactly the query the app sends (one request per refresh; topics filtered in the app).
   LIVE_JSON=$(curl -s -m 20 -H "X-APIKEY: $KEY" \
-    "https://holodex.net/api/v2/live?org=Hololive&status=new,upcoming,live&type=stream&limit=50")
+    "https://holodex.net/api/v2/live?org=Hololive&status=new,upcoming,live&type=stream,placeholder&limit=200")
   SUMMARY=$(printf '%s' "$LIVE_JSON" | python -c "
 import sys, json
 try:
@@ -71,6 +72,7 @@ print(len(d), len([v for v in d if v.get('status') != 'live']), live[0] if live 
   else
     read -r TOTAL UPCOMING LIVE_ID <<<"$SUMMARY"
     echo "/live: $TOTAL streams ($UPCOMING upcoming/new), a live id: $LIVE_ID"
+    [ "$TOTAL" -lt 200 ] || fail "/live returned the full limit (200): streams may be cut off, raise the limit in holodex_api.dart"
     if [ "$LIVE_ID" != "-" ]; then
       STATUS=$(curl -s -m 20 -H "X-APIKEY: $KEY" "https://holodex.net/api/v2/videos/$LIVE_ID" |
         python -c "import sys,json; print(json.load(sys.stdin).get('status'))" 2>/dev/null)

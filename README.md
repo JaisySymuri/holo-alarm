@@ -6,10 +6,11 @@ Built with Flutter. Android only.
 
 ## Features
 
-- **Schedule**: shows "Live now" and "Upcoming" Hololive streams from the Holodex API, filtered by topic (singing, Marshmallow, announce, talk, News_Show and Anniversary by default; you can edit the list in Settings).
+- **Schedule**: shows "Live now" and "Upcoming" Hololive streams from the Holodex API, filtered by topic (singing, Marshmallow, announce, talk, News_Show and Anniversary by default). Settings → **Add topics…** shows the topics with streams right now, a searchable list of all Holodex topics, and lets you type any topic id.
 - **Per-stream alarm switch**: turn on the alarm for the streams you care about.
 - **Short alarm**: the sound and vibration last 2 seconds by default (adjustable from 1 to 15 s). It rings even when the phone is locked, on silent, or the app has been closed.
 - **Your own sound**: pick any audio file (mp3, m4a, ogg, wav, flac…). Silence at the start is skipped and the sound is cut to the ring length.
+- **Light on the API**: one Holodex request per refresh, live checks that stop after 60 minutes at most, and automatic back-off if Holodex says it's busy (HTTP 429).
 - **Tap to watch**: tapping the notification while it rings stops it and opens the stream on YouTube. After the ring ends, the app shows a "just started — Watch" button for 30 minutes.
 - **Rings twice**: once at the scheduled time ("⏰ … starts now") and again when the stream **actually goes live** ("🔴 … is LIVE now"). From the scheduled time on, the app asks Holodex every minute, for up to 60 minutes, until the stream is live. If the stream goes live early, you get just the one ring.
 - **Keeps up with schedule changes**: a background refresh every ~15 minutes moves an alarm if the start time changes.
@@ -18,7 +19,7 @@ Built with Flutter. Android only.
 
 - Flutter (stable channel) with Android SDK 37 installed (`compileSdk = 37`)
 - An Android phone (minSdk is Flutter's default)
-- A **Holodex API key**: log in at [holodex.net](https://holodex.net) → account icon (top right) → Account Settings → API key. Copy `.env.example` to `.env` and paste it there (used by the verify skill)
+- A **Holodex API key** to build the app with: log in at [holodex.net](https://holodex.net) → account icon (top right) → Account Settings → API Key. Copy `.env.example` to `.env` and paste it there (the verify skill reads it). For a published build, use a key dedicated to the app (see [docs/SECURITY.md](docs/SECURITY.md)).
 
 ## Getting started
 
@@ -34,7 +35,7 @@ Connect your phone with USB debugging on, then run:
 flutter run --dart-define=HOLODEX_API_KEY=your_key_here
 ```
 
-Or just `flutter run` and paste the key in the app's **Settings** screen. A key entered there overrides the one from `--dart-define`.
+The key passed with `--dart-define` is the app's **built-in key**: Holodex asked apps to use one key for all their users. Users don't need a key of their own. Settings has an optional "own key" field that overrides the built-in one, for builds without a key or when the shared key is rate-limited.
 
 To build an APK you can install by hand:
 
@@ -45,7 +46,7 @@ flutter build apk --release --dart-define=HOLODEX_API_KEY=your_key_here
 
 > The release build is signed with the debug key (Flutter's default). That's fine for installing on your own phone, but not for the Play Store.
 >
-> **Note:** a key passed with `--dart-define` is compiled into the APK. Don't share an APK built with your key; enter the key in Settings instead.
+> **Note:** a key passed with `--dart-define` is compiled into the APK and can be extracted from it. That's expected for the app key, so use a dedicated key, never your personal one.
 
 ## First-run setup on the phone
 
@@ -94,6 +95,10 @@ flutter test
 
 [MIT](LICENSE)
 
-## Credits
+## Credits and Holodex API notice
 
-Schedule data from [Holodex](https://holodex.net) ([API docs](https://docs.holodex.net/)). This is a fan project, not affiliated with Holodex, Hololive or COVER Corp.
+Schedule data from [Holodex](https://holodex.net) ([API docs](https://docs.holodex.net/)). The app shows this credit on the schedule screen and in Settings → About.
+
+The Holodex API is used under the [Holodex API license](https://docs.holodex.net/#section/LICENSE). It's provided by Holodex "as is", without warranties of any kind.
+
+This is a fan project, not affiliated with Holodex, Hololive or COVER Corp.

@@ -21,11 +21,16 @@ class ScheduleScreen extends StatefulWidget {
 class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObserver {
   SettingsStore? _store;
   List<StreamVideo> _streams = [];
+  List<TopicInfo> _scheduleTopics = []; // every topic with streams now, for the picker
   Map<String, WatchedStream> _watched = {};
   String? _error;
   bool _loading = false;
   List<String> _missingPermissions = [];
   Timer? _ticker;
+  DateTime? _lastRefresh; // last successful fetch
+
+  /// Reopening the app within this time doesn't hit Holodex again.
+  static const _minAutoRefreshGap = Duration(minutes: 2);
 
   @override
   void initState() {
@@ -50,7 +55,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
   Future<void> _init() async {
     _store = await SettingsStore.open();
     await _checkPermissions();
-    await _refresh();
+    await _refresh(force: true);
   }
 
   @override
@@ -79,18 +84,35 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
     await _checkPermissions();
   }
 
-  Future<void> _refresh() async {
+  /// Fetches the schedule. Automatic refreshes (app resumed) are skipped if the
+  /// last one was under [_minAutoRefreshGap] ago or Holodex rate-limited us;
+  /// [force] (first load, pull-to-refresh, back from Settings) always tries.
+  Future<void> _refresh({bool force = false}) async {
     final store = _store;
     if (store == null || _loading) return;
+    await store.reload();
+    final now = DateTime.now();
+    if (!force) {
+      final recent = _lastRefresh != null && now.difference(_lastRefresh!) < _minAutoRefreshGap;
+      if (recent || store.isRateLimited(now)) return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await store.reload();
-      final streams = await HolodexApi(store.apiKey).fetchStreams(store.topics);
+      final all = await HolodexApi(store.apiKey).fetchAllStreams();
+      final streams = filterAndSort(all, store.topics);
       await AlarmService.sync(store, streams);
       _streams = streams;
+      _scheduleTopics = scheduleTopics(all);
+      _lastRefresh = DateTime.now();
+      await store.setRateLimitedUntil(null);
+    } on HolodexRateLimited catch (e) {
+      await store.setRateLimitedUntil(e.until);
+      final at = e.until == null ? 'in a few minutes' : 'after ${DateFormat('HH:mm').format(e.until!)}';
+      _error = 'Holodex is busy right now (too many requests). Pull to refresh $at, '
+          'or add your own API key in Settings.';
     } catch (e) {
       _error = e.toString();
     }
@@ -142,15 +164,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
             icon: const Icon(Icons.settings),
             onPressed: () async {
               await Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => SettingsScreen(store: _store!)),
+                MaterialPageRoute(
+                    builder: (_) => SettingsScreen(store: _store!, scheduleTopics: _scheduleTopics)),
               );
-              _refresh();
+              _refresh(force: true); // topics or key may have changed
             },
           ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _refresh,
+        onRefresh: () => _refresh(force: true),
         child: ListView(
           padding: EdgeInsets.only(bottom: 24 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
@@ -172,11 +195,24 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
                 padding: EdgeInsets.all(32),
                 child: Center(child: Text('No scheduled streams for your topics.')),
               ),
+            _holodexCredit(),
           ],
         ),
       ),
     );
   }
+
+  /// Attribution asked for by Holodex: visible, with a link.
+  Widget _holodexCredit() => Padding(
+        padding: const EdgeInsets.only(top: 24),
+        child: Center(
+          child: TextButton.icon(
+            icon: const Icon(Icons.info_outline, size: 16),
+            label: const Text('Schedule data from Holodex · holodex.net'),
+            onPressed: () => openExternal('https://holodex.net'),
+          ),
+        ),
+      );
 
   Widget _header(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),

@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:alarm/alarm.dart';
@@ -14,7 +15,20 @@ const liveCheckInterval = Duration(minutes: 1);
 /// ...for at most this long after the scheduled start.
 const liveCheckWindow = Duration(minutes: 60);
 
+/// While Holodex says "too many requests", wait at least this long between checks.
+const rateLimitedCheckInterval = Duration(minutes: 5);
+
 enum LiveCheckDecision { ringLive, checkAgain, stop }
+
+/// When to check again: normally in [liveCheckInterval]; while rate-limited,
+/// not before the limit lifts and at least [rateLimitedCheckInterval] from now.
+DateTime nextLiveCheckTime(DateTime now, DateTime? rateLimitedUntil) {
+  if (rateLimitedUntil == null || !rateLimitedUntil.isAfter(now)) {
+    return now.add(liveCheckInterval);
+  }
+  final slow = now.add(rateLimitedCheckInterval);
+  return rateLimitedUntil.isAfter(slow) ? rateLimitedUntil : slow;
+}
 
 /// What to do after one status check. [status] is null when the request failed.
 LiveCheckDecision decideLiveCheck({
@@ -31,10 +45,12 @@ LiveCheckDecision decideLiveCheck({
 
 /// Exact, wake-up alarm that runs [liveCheckCallback] even if the app is closed.
 /// Uses the stream's alarm id (a separate namespace from the ringing alarms).
+/// Adds 0-30 s of jitter so users sharing the app key don't all hit Holodex
+/// in the same second when a popular stream is due.
 Future<void> scheduleLiveCheck(WatchedStream w, DateTime at) async {
   if (w.isPlaceholder || w.liveRung) return;
   await AndroidAlarmManager.oneShotAt(
-    at,
+    at.add(Duration(seconds: Random().nextInt(30))),
     w.alarmId,
     liveCheckCallback,
     exact: true,
@@ -56,10 +72,14 @@ Future<void> liveCheckCallback(int alarmId) async {
   if (w == null || w.liveRung) return; // alarm switched off, or already rang
 
   String? status;
-  try {
-    status = await HolodexApi(store.apiKey).fetchStatus(w.videoId);
-  } catch (e) {
-    debugPrint('Live check for ${w.videoId} failed: $e'); // treated as "check again"
+  if (!store.isRateLimited(DateTime.now())) {
+    try {
+      status = await HolodexApi(store.apiKey).fetchStatus(w.videoId);
+    } on HolodexRateLimited catch (e) {
+      await store.setRateLimitedUntil(e.until);
+    } catch (e) {
+      debugPrint('Live check for ${w.videoId} failed: $e'); // treated as "check again"
+    }
   }
 
   final now = DateTime.now();
@@ -67,7 +87,7 @@ Future<void> liveCheckCallback(int alarmId) async {
     case LiveCheckDecision.ringLive:
       await AlarmService.ringLive(store, w);
     case LiveCheckDecision.checkAgain:
-      await scheduleLiveCheck(w, now.add(liveCheckInterval));
+      await scheduleLiveCheck(w, nextLiveCheckTime(now, store.rateLimitedUntil));
     case LiveCheckDecision.stop:
       break;
   }
