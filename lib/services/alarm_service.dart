@@ -54,6 +54,27 @@ class AlarmService {
   static Future<bool> arm(SettingsStore store, StreamVideo v) async {
     final start = v.startScheduled;
     if (start == null || !start.isAfter(DateTime.now())) return false;
+    final w = await _watch(store, v, start);
+    await _set(store, w, start);
+    await scheduleLiveCheck(w, start); // then ring again when it actually goes live
+    return true;
+  }
+
+  /// Auto alarm for a stream past its scheduled time that hasn't started (late, or a
+  /// waiting room): no "starts now" ring, just the live check, starting now.
+  static Future<void> watchUntilLive(SettingsStore store, StreamVideo v) async {
+    final w = await _watch(store, v, v.startScheduled ?? DateTime.now());
+    await scheduleLiveCheck(w, DateTime.now());
+  }
+
+  /// Auto alarm for a stream that has already started: ring "LIVE now" right away.
+  static Future<void> watchAndRingNow(SettingsStore store, StreamVideo v) async {
+    final w = await _watch(store, v, v.startScheduled ?? v.startActual ?? DateTime.now());
+    await ringLive(store, w);
+  }
+
+  /// Saves [v] as watched. Switching it on also clears a previous "switched off".
+  static Future<WatchedStream> _watch(SettingsStore store, StreamVideo v, DateTime start) async {
     final w = WatchedStream(
       videoId: v.id,
       alarmId: alarmIdFor(v.id),
@@ -65,16 +86,18 @@ class AlarmService {
     await store.reload();
     final all = store.watched..[w.videoId] = w;
     await store.saveWatched(all);
-    await _set(store, w, start);
-    await scheduleLiveCheck(w, start); // then ring again when it actually goes live
-    return true;
+    final dismissed = store.autoDismissed;
+    if (dismissed.remove(v.id)) await store.setAutoDismissed(dismissed);
+    return w;
   }
 
+  /// The user switched the alarm off: it is never switched on again automatically.
   static Future<void> disarm(SettingsStore store, String videoId) async {
     await store.reload();
     final all = store.watched;
     final w = all.remove(videoId);
     await store.saveWatched(all);
+    await store.setAutoDismissed(store.autoDismissed..add(videoId));
     final id = w?.alarmId ?? alarmIdFor(videoId);
     await Alarm.stop(id);
     await cancelLiveCheck(id);
@@ -113,7 +136,7 @@ class AlarmService {
   /// Reconciles watched streams with a fresh Holodex result. Runs after every
   /// refresh in the app and every ~15 min from WorkManager.
   /// - start time moved      -> move the alarm
-  /// - went live (early or late) and not rung yet -> ring "LIVE now"
+  /// - really started (live + start_actual), early or late, not rung yet -> ring "LIVE now"
   /// - alarm lost (reboot, data clear) but still in the future -> set it again
   /// - long past and gone from Holodex -> forget it
   static Future<void> sync(SettingsStore store, List<StreamVideo> fresh) async {
@@ -138,7 +161,7 @@ class AlarmService {
         continue;
       }
 
-      if (v.isLive) {
+      if (v.hasStarted) {
         if (!w.liveRung && !w.isPlaceholder) await ringLive(store, w);
         continue;
       }

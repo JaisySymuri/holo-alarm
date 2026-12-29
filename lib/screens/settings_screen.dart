@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/alarm_service.dart';
+import '../services/auto_alarm.dart';
 import '../services/holodex_api.dart';
 import '../services/topic_catalog.dart';
 import 'topic_picker.dart';
@@ -25,6 +26,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _key = TextEditingController(text: widget.store.userApiKey);
   late List<String> _topics = [...widget.store.topics];
+  late List<String> _autoTopics = [...widget.store.autoTopics];
   bool _obscure = true;
   late double _ringSeconds = widget.store.ringSeconds;
   bool _soundBusy = false;
@@ -57,8 +59,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _testLiveDetection() async {
     try {
       final streams =
-          await HolodexApi(widget.store.apiKey).fetchStreams(widget.store.topics);
-      final live = streams.where((v) => v.isLive && !v.isPlaceholder).toList();
+          await HolodexApi(widget.store.apiKey).fetchStreams(widget.store.shownTopics);
+      final live = streams.where((v) => v.hasStarted && !v.isPlaceholder).toList();
       if (live.isEmpty) {
         _snack('No stream is live right now for your topics. Try again later.');
         return;
@@ -84,6 +86,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _save() async {
     await widget.store.setUserApiKey(_key.text);
     await widget.store.setTopics(_topics);
+  }
+
+  Future<void> _setAutoTopics(List<String> v) async {
+    setState(() => _autoTopics = v);
+    await widget.store.setAutoTopics(v);
+    await updateAutoScan(widget.store);
+  }
+
+  Future<void> _pickAutoTopics() async {
+    final picked = await showTopicPicker(
+      context,
+      selected: _autoTopics,
+      schedule: widget.scheduleTopics,
+      catalog: TopicCatalog.load(widget.store),
+      title: 'Auto-alarm topics',
+      requireOne: false,
+    );
+    if (picked == null || !mounted) return;
+    await _setAutoTopics(picked);
   }
 
   Future<void> _pickTopics() async {
@@ -161,6 +182,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _save();
             },
             child: const Text('Reset to default topics'),
+          ),
+          const Divider(height: 32),
+          Text('Auto-alarm topics', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text('Every stream in these topics gets its alarm switched on by itself. '
+              'The app checks Holodex every hour at xx:10, so a stream that started without '
+              'a schedule rings then. Switch an alarm off and it stays off.'),
+          const SizedBox(height: 8),
+          if (_autoTopics.isEmpty)
+            const Text('None', style: TextStyle(fontStyle: FontStyle.italic))
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final t in _autoTopics)
+                  InputChip(
+                    avatar: const Icon(Icons.alarm_add, size: 18),
+                    label: Text(t),
+                    onDeleted: () => _setAutoTopics([..._autoTopics]..remove(t)),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.alarm_add),
+            label: const Text('Choose auto-alarm topics…'),
+            onPressed: _pickAutoTopics,
           ),
           const Divider(height: 32),
           Text('Alarm sound', style: Theme.of(context).textTheme.titleMedium),

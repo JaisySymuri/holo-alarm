@@ -12,19 +12,31 @@ Future<List<String>?> showTopicPicker(
   required List<String> selected,
   required List<TopicInfo> schedule,
   required Future<List<TopicInfo>> catalog,
+  String title = 'Topics',
+  bool requireOne = true,
 }) =>
     showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _TopicPicker(selected: selected, schedule: schedule, catalog: catalog),
+      builder: (_) => _TopicPicker(
+          selected: selected, schedule: schedule, catalog: catalog,
+          title: title, requireOne: requireOne),
     );
 
 class _TopicPicker extends StatefulWidget {
   final List<String> selected;
   final List<TopicInfo> schedule;
   final Future<List<TopicInfo>> catalog;
-  const _TopicPicker({required this.selected, required this.schedule, required this.catalog});
+  final String title;
+  final bool requireOne; // the schedule needs at least one topic; auto alarms don't
+  const _TopicPicker({
+    required this.selected,
+    required this.schedule,
+    required this.catalog,
+    required this.title,
+    required this.requireOne,
+  });
 
   @override
   State<_TopicPicker> createState() => _TopicPickerState();
@@ -52,7 +64,7 @@ class _TopicPickerState extends State<_TopicPicker> {
 
   void _toggle(String id) => setState(() {
         if (_selected.contains(id)) {
-          if (_selected.length > 1) _selected.remove(id); // keep at least one
+          if (!widget.requireOne || _selected.length > 1) _selected.remove(id);
         } else {
           _selected.add(id);
         }
@@ -133,7 +145,7 @@ class _TopicPickerState extends State<_TopicPicker> {
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
             child: Row(
               children: [
-                Expanded(child: Text('Topics (${_selected.length})', style: theme.textTheme.titleMedium)),
+                Expanded(child: Text('${widget.title} (${_selected.length})', style: theme.textTheme.titleMedium)),
                 FilledButton(
                   onPressed: () => Navigator.of(context).pop(_selected),
                   child: const Text('Done'),

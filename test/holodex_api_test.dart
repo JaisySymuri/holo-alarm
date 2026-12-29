@@ -85,6 +85,20 @@ void main() {
       expect(nextLiveCheckTime(now, now.add(const Duration(minutes: 12))),
           now.add(const Duration(minutes: 12)));
     });
+
+    test('after failed requests: 15 s, 15 s, 30 s, then every minute', () {
+      Duration after(int failures) => nextLiveCheckTime(now, null, failures: failures).difference(now);
+      expect(after(1), const Duration(seconds: 15));
+      expect(after(2), const Duration(seconds: 15));
+      expect(after(3), const Duration(seconds: 30));
+      expect(after(4), const Duration(minutes: 1));
+      expect(after(9), const Duration(minutes: 1));
+    });
+
+    test('rate limit wins over a quick retry', () {
+      expect(nextLiveCheckTime(now, now.add(const Duration(seconds: 30)), failures: 1),
+          now.add(const Duration(minutes: 5)));
+    });
   });
 
   group('SettingsStore API key and rate limit', () {
@@ -114,6 +128,25 @@ void main() {
       expect(store.isRateLimited(now.add(const Duration(minutes: 4))), isFalse);
       await store.setRateLimitedUntil(null);
       expect(store.rateLimitedUntil, isNull);
+    });
+
+    test('live check failure count is per alarm and clears', () async {
+      final store = await SettingsStore.open();
+      expect(store.liveCheckFailures(123), 0);
+      await store.setLiveCheckFailures(123, 2);
+      expect(store.liveCheckFailures(123), 2);
+      expect(store.liveCheckFailures(456), 0);
+      await store.setLiveCheckFailures(123, 0);
+      expect(store.liveCheckFailures(123), 0);
+    });
+
+    test('auto-alarm topics are shown too; the switched-off list round-trips', () async {
+      final store = await SettingsStore.open();
+      await store.setTopics(['talk']);
+      await store.setAutoTopics(['singing', 'talk']);
+      expect(store.shownTopics, ['talk', 'singing']);
+      await store.setAutoDismissed({'v1', 'v2'});
+      expect(store.autoDismissed, {'v1', 'v2'});
     });
   });
 }

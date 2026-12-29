@@ -52,7 +52,14 @@ class StreamVideo {
     );
   }
 
+  /// Holodex says "live". This alone can be a waiting room that never started.
   bool get isLive => status == 'live';
+
+  /// Really started: "live" AND YouTube reported an actual start time.
+  bool get hasStarted => isLive && startActual != null;
+
+  /// Marked "live" by Holodex, but YouTube has no actual start time yet.
+  bool get isWaitingRoom => isLive && startActual == null;
   bool get isPlaceholder => type == 'placeholder';
 
   String get displayChannel =>

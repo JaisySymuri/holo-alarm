@@ -92,7 +92,7 @@ List<String> searchTopics(String query, List<TopicInfo> schedule, List<TopicInfo
   return [...prefix, ...contains].take(limit).toList();
 }
 
-/// Keeps Hololive streams in [topics], live first, then by start time.
+/// Keeps Hololive streams in [topics], started streams first, then by start time.
 List<StreamVideo> filterAndSort(Iterable<StreamVideo> videos, List<String> topics) {
   final wanted = topics.toSet();
   final byId = <String, StreamVideo>{};
@@ -101,11 +101,21 @@ List<StreamVideo> filterAndSort(Iterable<StreamVideo> videos, List<String> topic
   }
   return byId.values.toList()
     ..sort((a, b) {
-      if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
+      if (a.hasStarted != b.hasStarted) return a.hasStarted ? -1 : 1;
       final ta = a.startScheduled ?? DateTime(2100);
       final tb = b.startScheduled ?? DateTime(2100);
       return ta.compareTo(tb);
     });
+}
+
+/// One video's status from /videos/{id}. Holodex can say "live" for a waiting room
+/// that never started; only a [startActual] means the stream really began.
+class VideoStatus {
+  final String status;
+  final DateTime? startActual;
+  const VideoStatus(this.status, [this.startActual]);
+
+  bool get hasStarted => status == 'live' && startActual != null;
 }
 
 class HolodexApi {
@@ -151,15 +161,21 @@ class HolodexApi {
         .toList();
   }
 
-  /// Current status of one video ("upcoming", "live", "past", "missing", ...),
-  /// via GET /api/v2/videos/{id}. A 404 means the video is gone: "missing".
-  Future<String> fetchStatus(String videoId) async {
+  /// Current status of one video ("upcoming", "live", "past", "missing", ...) and
+  /// its actual start time, via GET /api/v2/videos/{id}. A 404 means the video is
+  /// gone: "missing".
+  Future<VideoStatus> fetchStatus(String videoId) async {
     try {
       final data = jsonDecode(
-          await _get(Uri.parse('https://holodex.net/api/v2/videos/$videoId'), timeoutSec: 15));
-      return (data is Map ? data['status'] as String? : null) ?? 'missing';
+          await _get(Uri.parse('https://holodex.net/api/v2/videos/$videoId'), timeoutSec: 10));
+      if (data is! Map) return const VideoStatus('missing');
+      final actual = data['start_actual'];
+      return VideoStatus(
+        (data['status'] as String?) ?? 'missing',
+        actual is String && actual.isNotEmpty ? DateTime.tryParse(actual)?.toLocal() : null,
+      );
     } on _NotFound {
-      return 'missing';
+      return const VideoStatus('missing');
     }
   }
 

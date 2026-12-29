@@ -41,7 +41,7 @@ Every permission is there so alarms ring reliably. The app asks you directly for
 The app or its alarm and background-work libraries also declare:
 
 - **Internet** and **network state** to load the schedule, and to wait for a connection before background updates
-- **Vibration, wake lock, start at boot, foreground service** (media playback and short tasks) to ring and vibrate while the phone is locked, and to keep alarms after a restart
+- **Vibration, wake lock, start at boot, foreground service** (media playback and short tasks) to ring and vibrate while the phone is locked, to check for a few seconds whether a stream has started, and to keep alarms after a restart
 - **Full-screen notifications** and **Do Not Disturb access**, declared by the alarm library. The app doesn't use full-screen alarms and never asks for Do Not Disturb access.
 - **Read storage**, declared by a library. It has no effect on Android 13 and newer. To use your own alarm sound, you pick one file in Android's file picker. The app copies only that file into its own storage and reads nothing else.
 

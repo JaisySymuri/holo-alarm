@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../models/stream_video.dart';
 import '../services/alarm_service.dart';
+import '../services/auto_alarm.dart';
 import '../services/holodex_api.dart';
 import '../services/launch_handler.dart';
 import '../services/settings_store.dart';
@@ -100,10 +101,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
       _loading = true;
       _error = null;
     });
+    var autoCount = 0;
     try {
       final all = await HolodexApi(store.apiKey).fetchAllStreams();
-      final streams = filterAndSort(all, store.topics);
+      final streams = filterAndSort(all, store.shownTopics);
       await AlarmService.sync(store, streams);
+      autoCount = await autoArm(store, all);
       _streams = streams;
       _scheduleTopics = scheduleTopics(all);
       _lastRefresh = DateTime.now();
@@ -122,6 +125,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
       _watched = store.watched;
       _loading = false;
     });
+    if (autoCount > 0) {
+      _snack('Auto alarm switched on for $autoCount stream${autoCount == 1 ? '' : 's'}');
+    }
   }
 
   Future<void> _toggle(StreamVideo v, bool on) async {
@@ -153,8 +159,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
-    final live = _streams.where((s) => s.isLive).toList();
-    final upcoming = _streams.where((s) => !s.isLive).toList();
+    // "Live now" = really started. Holodex also marks waiting rooms "live";
+    // those stay under Upcoming until YouTube reports an actual start.
+    final live = _streams.where((s) => s.hasStarted).toList();
+    final upcoming = _streams.where((s) => !s.hasStarted).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -293,7 +301,7 @@ class _StreamTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(_when(v),
                       style: theme.textTheme.labelSmall?.copyWith(
-                          color: v.isLive ? Colors.redAccent : theme.colorScheme.primary)),
+                          color: v.hasStarted ? Colors.redAccent : theme.colorScheme.primary)),
                 ],
               ),
             ),
@@ -318,7 +326,8 @@ class _StreamTile extends StatelessWidget {
 
   static String _when(StreamVideo v) {
     final topic = v.topicId != null ? ' · ${v.topicId}' : '';
-    if (v.isLive) return '● LIVE$topic';
+    if (v.hasStarted) return '● LIVE$topic';
+    if (v.isWaitingRoom) return 'Waiting room · not started yet$topic';
     final t = v.startScheduled;
     if (t == null) return 'Time TBD$topic';
     final now = DateTime.now();

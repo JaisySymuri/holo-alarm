@@ -29,7 +29,7 @@ anywhere except Holodex and `--dart-define`.
    deprecation) are counted but don't fail.
 2. `flutter test`: all tests must pass.
 3. Live Holodex API: the app's exact `/live` query returns a list that isn't cut off at
-   its limit (200), `/videos/{id}` reports `live` for a live stream, and an unknown id
+   its limit (200), `/videos/{id}` reports `live` with a `start_actual` for a started stream (the live ring depends on both), and an unknown id
    gives HTTP 404, which the live check depends on.
 4. Phone: builds a debug APK with the key, `adb install -r`, launches the app, and checks
    after 10 s that the process is alive and logcat has no `E/flutter` or fatal exception.

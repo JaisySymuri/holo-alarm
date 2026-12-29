@@ -5,19 +5,27 @@ import 'package:holo_alarm/services/settings_store.dart';
 void main() {
   final scheduled = DateTime(2026, 12, 25, 20, 0);
 
-  LiveCheckDecision decide(String? status, Duration afterScheduled) => decideLiveCheck(
+  /// [started]: YouTube reported an actual start time (start_actual).
+  LiveCheckDecision decide(String? status, Duration afterScheduled, {bool started = false}) =>
+      decideLiveCheck(
         status: status,
+        startActual: started ? scheduled.add(const Duration(minutes: 1)) : null,
         scheduled: scheduled,
         now: scheduled.add(afterScheduled),
       );
 
   group('decideLiveCheck', () {
-    test('live -> ring', () {
-      expect(decide('live', const Duration(minutes: 3)), LiveCheckDecision.ringLive);
+    test('live with start_actual -> ring', () {
+      expect(decide('live', const Duration(minutes: 3), started: true), LiveCheckDecision.ringLive);
     });
 
-    test('live even after the window -> still ring', () {
-      expect(decide('live', const Duration(minutes: 90)), LiveCheckDecision.ringLive);
+    test('live with start_actual even after the window -> still ring', () {
+      expect(decide('live', const Duration(minutes: 90), started: true), LiveCheckDecision.ringLive);
+    });
+
+    test('live without start_actual (waiting room) -> check again, then stop', () {
+      expect(decide('live', const Duration(minutes: 3)), LiveCheckDecision.checkAgain);
+      expect(decide('live', const Duration(minutes: 61)), LiveCheckDecision.stop);
     });
 
     test('upcoming / new within the window -> check again', () {

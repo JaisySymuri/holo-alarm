@@ -23,8 +23,9 @@ All users share one key and its rate limit (`x-ratelimit-limit: 80`), and Holode
 
 - One `/live` request per refresh (topics are filtered in the app); no refetch within 2 min of reopening.
 - Background sync: at most every ~15 min, only while an alarm is set.
+- Auto-alarm topics: one `/live` request per hour at xx:10 (0–59 s jitter), only while auto-alarm topics are set; none when the list is empty.
 - Topic picker: `/topics` (undocumented, ~80 KB) at most once a week, cached on the phone; schedule topics come from the existing `/live` response.
-- Live checks: once a minute per watched stream, 60 min at most, with 0–30 s jitter; stop after the live ring.
+- Live checks: once a minute per watched stream, 60 min at most, with 0–30 s jitter; stop after the live ring. After a request that failed (no network, not a 429): retries after 15 s, 15 s and 30 s, then every minute; retries run as a short foreground service.
 - HTTP 429: back off until Holodex's reset time. The sync pauses and live checks slow to ≥5 min.
 - Check any new polling or endpoint against this section first.
 

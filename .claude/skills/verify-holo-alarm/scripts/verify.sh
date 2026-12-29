@@ -64,22 +64,26 @@ try:
 except Exception:
     print('BAD'); sys.exit()
 if not isinstance(d, list): print('BAD'); sys.exit()
-live = [v['id'] for v in d if v.get('status') == 'live']
-print(len(d), len([v for v in d if v.get('status') != 'live']), live[0] if live else '-')
+# Started = live AND start_actual (the app ignores 'live' without it: a waiting room).
+started = [v['id'] for v in d if v.get('status') == 'live' and v.get('start_actual')]
+waiting = [v for v in d if v.get('status') == 'live' and not v.get('start_actual')]
+print(len(d), len([v for v in d if v.get('status') != 'live']), started[0] if started else '-', len(waiting))
 ")
   if [ "$SUMMARY" = "BAD" ] || [ -z "$SUMMARY" ]; then
     fail "/live did not return a JSON list (bad key or Holodex down?)"
   else
-    read -r TOTAL UPCOMING LIVE_ID <<<"$SUMMARY"
-    echo "/live: $TOTAL streams ($UPCOMING upcoming/new), a live id: $LIVE_ID"
+    read -r TOTAL UPCOMING LIVE_ID WAITING <<<"$SUMMARY"
+    echo "/live: $TOTAL streams ($UPCOMING upcoming/new, $WAITING waiting rooms), a started id: $LIVE_ID"
     [ "$TOTAL" -lt 200 ] || fail "/live returned the full limit (200): streams may be cut off, raise the limit in holodex_api.dart"
     if [ "$LIVE_ID" != "-" ]; then
-      STATUS=$(curl -s -m 20 -H "X-APIKEY: $KEY" "https://holodex.net/api/v2/videos/$LIVE_ID" |
-        python -c "import sys,json; print(json.load(sys.stdin).get('status'))" 2>/dev/null)
-      echo "/videos/$LIVE_ID status: $STATUS"
-      [ "$STATUS" = "live" ] || fail "/videos/{id} did not report 'live' for a live stream"
+      read -r STATUS ACTUAL <<<"$(curl -s -m 20 -H "X-APIKEY: $KEY" "https://holodex.net/api/v2/videos/$LIVE_ID" |
+        python -c "import sys,json; d=json.load(sys.stdin); print(d.get('status'), d.get('start_actual') or '-')" 2>/dev/null)"
+      echo "/videos/$LIVE_ID status: $STATUS, start_actual: $ACTUAL"
+      [ "$STATUS" = "live" ] || fail "/videos/{id} did not report 'live' for a started stream"
+      [ -n "$ACTUAL" ] && [ "$ACTUAL" != "-" ] ||
+        fail "/videos/{id} has no start_actual for a started stream: the live ring depends on it"
     else
-      skip "/videos/{id} live check: nothing is live right now"
+      skip "/videos/{id} live check: no stream has started right now"
     fi
     CODE=$(curl -s -o /dev/null -m 20 -w '%{http_code}' -H "X-APIKEY: $KEY" \
       "https://holodex.net/api/v2/videos/zzzzzzzzzzz")

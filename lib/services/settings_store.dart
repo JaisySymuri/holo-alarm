@@ -133,6 +133,30 @@ class SettingsStore {
   List<String> get topics => _prefs.getStringList(_kTopics) ?? defaultTopics;
   Future<void> setTopics(List<String> v) => _prefs.setStringList(_kTopics, v);
 
+  // --- Auto-alarm topics -------------------------------------------------
+  static const _kAutoTopics = 'autoTopics';
+  static const _kAutoDismissed = 'autoDismissed';
+
+  /// Streams in these topics get their alarm switched on automatically. Empty by default.
+  List<String> get autoTopics => _prefs.getStringList(_kAutoTopics) ?? const [];
+  Future<void> setAutoTopics(List<String> v) => _prefs.setStringList(_kAutoTopics, v);
+
+  /// The schedule shows both lists, so an auto alarm is never on a hidden stream.
+  List<String> get shownTopics => {...topics, ...autoTopics}.toList();
+
+  /// Video ids whose alarm the user switched off: never switched on again automatically.
+  Set<String> get autoDismissed => (_prefs.getStringList(_kAutoDismissed) ?? const []).toSet();
+  Future<void> setAutoDismissed(Set<String> v) =>
+      _prefs.setStringList(_kAutoDismissed, v.toList());
+
+  // --- Live check retries ----------------------------------------------
+  /// How many live checks in a row failed for this alarm (no network). Sets the
+  /// retry delay, and retries run as a short foreground service.
+  int liveCheckFailures(int alarmId) => _prefs.getInt('liveCheckFailures_$alarmId') ?? 0;
+  Future<void> setLiveCheckFailures(int alarmId, int n) => n > 0
+      ? _prefs.setInt('liveCheckFailures_$alarmId', n)
+      : _prefs.remove('liveCheckFailures_$alarmId');
+
   // --- Alarm sound -------------------------------------------------------
   static const _kRingSeconds = 'ringSeconds';
   static const _kSourcePath = 'soundSourcePath';
